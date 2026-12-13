@@ -12,6 +12,7 @@ The _Dark mode toggle_ component theme for [Cecil](https://cecil.app) adds an ic
 - Follows the **system preference** by default, and keeps up with its changes
 - Remembers the **user choice** (only when it differs from the system preference)
 - **No flash** of the wrong scheme on page load
+- **Pictures and videos** with a variant for each scheme (`<source media="(prefers-color-scheme: dark)">`) follow the chosen scheme
 - Framework agnostic: sets a `dark` class, a `data-theme` attribute and the `color-scheme` property on `<html>` (works with Tailwind CSS, Bootstrap, Pico CSS or plain CSS)
 - **JavaScript API** and `colorschemechange` event
 - Accessible: `aria-pressed` state, translatable label (English and French included)
@@ -73,6 +74,19 @@ So the dark styles of the website can be written with:
 - Bootstrap: set the `class` option to an empty string and target `[data-theme="dark"]`, or rely on the `colorschemechange` event to set `data-bs-theme`
 - Plain CSS: `:root[data-theme="dark"] { … }`
 
+### Pictures and videos
+
+The `<source>` elements of a `<picture>`, `<video>` or `<audio>` with a `(prefers-color-scheme: dark)` (or `light`) media, such as the ones Cecil generates for the dark variant of an image (`layouts.images.dark_suffix`), follow the scheme chosen with the button: their media becomes `all` when it matches, `not all` otherwise. A started video is reloaded on its new source, at the same time.
+
+```html
+<picture>
+  <source srcset="screenshot.dark.png" media="(prefers-color-scheme: dark)">
+  <img src="screenshot.png" alt="">
+</picture>
+```
+
+The sources are synchronized while the page loads and on each change of scheme: a source added later by a script is synchronized at the next change. Set the `sources` option to `false` to disable it.
+
 ### Configuration
 
 Default options:
@@ -82,6 +96,7 @@ darkmodetoggle:
   storage_key: theme # localStorage key of the user preference
   class: dark        # class added to <html> in dark mode (empty to disable)
   style: true        # minimal button style (false to style it yourself)
+  sources: true      # pictures and videos sources for the dark (or light) scheme follow the chosen one
 ```
 
 The button style can be customized with the following CSS custom properties:
