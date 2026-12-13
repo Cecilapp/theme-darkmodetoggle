@@ -1,14 +1,18 @@
 {#- Dark mode handling, to include in the `head`:
 1. resolves the stored preference (or the system one) and applies it before paint, to avoid a flash;
 2. exposes `window.colorScheme` (`current()`, `set()`, `toggle()`) and dispatches a `colorschemechange` event on `document`, so a site or a third party embed can follow the scheme of the page;
-3. binds the toggle buttons (`[data-darkmodetoggle]`), wherever and whenever they are added to the page. ~#}
+3. binds the toggle buttons (`[data-darkmodetoggle]`), wherever and whenever they are added to the page;
+4. makes the `<source>` elements of pictures and videos with a `(prefers-color-scheme: dark|light)` media follow the chosen scheme, not only the system one. ~#}
 {%- set options = site.darkmodetoggle|default({}) ~%}
 {%- set key = options.storage_key|default('theme') ~%}
 {%- set class = options.class ?? 'dark' ~%}
+{%- set sources = options.sources ?? true ~%}
     <script>{% apply minify_js ~%}
       (function () {
         var KEY = {{ key|json_encode|raw }};
         var CLASS = {{ class|json_encode|raw }};
+        var SOURCES = {{ sources ? 'true' : 'false' }};
+        var SOURCE_ATTR = 'data-darkmodetoggle-scheme'; // scheme of a `<source>`, read from its original media
         var root = document.documentElement;
         var media = window.matchMedia('(prefers-color-scheme: dark)');
         function systemScheme() {
@@ -24,11 +28,58 @@
         function currentScheme() {
           return storedScheme() || systemScheme();
         }
-        function sync() {
-          var isDark = currentScheme() === 'dark';
-          document.querySelectorAll('[data-darkmodetoggle]').forEach(function (button) {
-            button.setAttribute('aria-pressed', isDark ? 'true' : 'false');
+        // reloads a started video (or audio) on its new source, at the same time and in the same playing state
+        function reload(player) {
+          if (player.networkState === player.NETWORK_EMPTY) {
+            return; // nothing loaded yet: the new source is picked up when it starts
+          }
+          var time = player.currentTime;
+          var playing = !player.paused;
+          player.load();
+          if (time) {
+            player.addEventListener('loadedmetadata', function () {
+              player.currentTime = time;
+            }, {once: true});
+          }
+          if (playing && !player.autoplay) {
+            player.play().catch(function () {});
+          }
+        }
+        // the media of a `<source>` for the dark (or light) scheme becomes `all` when it matches the chosen scheme, `not all` otherwise
+        function syncSources(scheme) {
+          if (!SOURCES) {
+            return;
+          }
+          var players = [];
+          document.querySelectorAll('source[media]').forEach(function (source) {
+            var target = source.getAttribute(SOURCE_ATTR);
+            if (!target) {
+              var query = /^\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)$/i.exec(source.media.trim());
+              if (!query) {
+                return;
+              }
+              target = query[1].toLowerCase();
+              source.setAttribute(SOURCE_ATTR, target);
+            }
+            var value = target === scheme ? 'all' : 'not all';
+            if (source.media === value) {
+              return;
+            }
+            var matched = window.matchMedia(source.media).matches;
+            source.media = value; // a picture selects its source again by itself
+            var parent = source.parentElement;
+            if (matched !== (value === 'all') && (parent instanceof HTMLMediaElement) && players.indexOf(parent) === -1) {
+              players.push(parent);
+            }
           });
+          players.forEach(reload);
+        }
+        function sync() {
+          var scheme = currentScheme();
+          document.querySelectorAll('[data-darkmodetoggle]').forEach(function (button) {
+            button.setAttribute('aria-pressed', scheme === 'dark' ? 'true' : 'false');
+          });
+          syncSources(scheme);
         }
         function apply() {
           var scheme = currentScheme();
@@ -67,7 +118,19 @@
           }
         });
         if (document.readyState === 'loading') {
-          document.addEventListener('DOMContentLoaded', sync);
+          // while the page is parsed, the sources are synchronized as they come, before the browser loads the system variant
+          var observer = SOURCES && window.MutationObserver ? new MutationObserver(function () {
+            syncSources(currentScheme());
+          }) : null;
+          if (observer) {
+            observer.observe(root, {childList: true, subtree: true});
+          }
+          document.addEventListener('DOMContentLoaded', function () {
+            if (observer) {
+              observer.disconnect();
+            }
+            sync();
+          });
         }
         window.colorScheme = {
           current: currentScheme,
